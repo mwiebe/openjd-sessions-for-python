@@ -471,7 +471,8 @@ class Session(object):
         # A wrap environment's hooks resolve in its enter-time scope, so
         # _seed_wrap_env_scope re-seeds this into every hook scope, mirroring
         # openjd-rs merging the environment's frozen resolved table onto the
-        # hook's table.
+        # hook's table. It is also the onExit's base when exit_environment is
+        # given no table.
         self._environment_resolved_bases: dict[EnvironmentIdentifier, dict[str, Any]] = dict()
         self._environments_entered = list()
         self._runner = None
@@ -863,9 +864,10 @@ class Session(object):
                 return identifier
 
         # Remembered for this environment's own wrap hooks (RFC 0008), which
-        # resolve in its enter-time scope. Stored after the conversion, not
-        # beside the step-name store above: that runs before it, so storing
-        # there would leave a base behind on a failed deserialization.
+        # resolve in its enter-time scope, and for its onExit when the exit is
+        # given no table. Stored after the conversion, not beside the
+        # step-name store above: that runs before it, so storing there would
+        # leave a base behind on a failed deserialization.
         if resolved_base:
             self._environment_resolved_bases[identifier] = resolved_base
 
@@ -1064,9 +1066,10 @@ class Session(object):
                 the first exit_environment is called. The caller can set this to True in order to exit
                 the environments of a step and then run tasks from a different step.
             resolved_symtab (Optional[SerializedSymbolTable]): See
-                :meth:`enter_environment` for semantics. Pass the same table
-                the environment was entered with so its onExit resolves in
-                the same scope as its onEnter.
+                :meth:`enter_environment` for semantics. When omitted, the
+                table the environment was entered with is used, so its onExit
+                resolves in the same scope as its onEnter. A table given here
+                is used instead of that one.
 
         Raises:
             RuntimeError: If the Session is not in the READY or READY_ENDING state;
@@ -1121,14 +1124,17 @@ class Session(object):
         # Safe to drop here even though a wrap hook may intercept this exit:
         # the interceptor is always a different, still-entered outer
         # environment, and an environment that has exited can never intercept
-        # again.
-        self._environment_resolved_bases.pop(identifier, None)
+        # again. The popped base is still the onExit's base when no table is
+        # given, so the onExit resolves in the scope its onEnter did (openjd-rs
+        # falls back to the environment's stored table the same way).
+        enter_resolved_base = self._environment_resolved_bases.pop(identifier, None)
 
         self._running_environment_identifier = identifier
 
         # Deserialize the service-resolved base table (if given) before
-        # building the symbol table, so its entries seed first.
-        resolved_base: Optional[dict[str, Any]] = None
+        # building the symbol table, so its entries seed first. With no table
+        # given, the base the environment was entered with seeds instead.
+        resolved_base: Optional[dict[str, Any]] = enter_resolved_base
         if resolved_symtab is not None:
             try:
                 resolved_base = self._resolved_base_entries(resolved_symtab)

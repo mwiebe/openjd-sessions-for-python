@@ -353,6 +353,100 @@ class TestEnvironmentResolvedSymtab:
             assert status.state == ActionState.SUCCESS
             assert any("exit:base value" in m for m in caplog.messages)
 
+    def test_exit_without_a_table_uses_the_enter_table(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # GIVEN: an environment entered with a base whose onExit references a
+        # name only that base defines.
+        env = _env(
+            "BaseEnv",
+            onEnter=_action("echo", "enter:{{ from_base }}"),
+            onExit=_action("echo", "exit:{{ from_base }}"),
+        )
+        base = _serialized_table([{"name": "from_base", "type": "string", "value": "base value"}])
+        with Session(session_id=uuid.uuid4().hex, job_parameter_values={}) as session:
+            identifier = session.enter_environment(environment=env, resolved_symtab=base)
+            _run_until_ready(session)
+            status = session.action_status
+            assert status is not None
+            assert status.state == ActionState.SUCCESS
+
+            # WHEN: it is exited with no table.
+            session.exit_environment(identifier=identifier)
+            _run_until_ready(session)
+
+            # THEN: the onExit resolved against the table given at enter.
+            status = session.action_status
+            assert status is not None
+            assert status.state == ActionState.SUCCESS, status.fail_message
+            assert any("exit:base value" in m for m in caplog.messages)
+            assert identifier not in session._environment_resolved_bases
+
+    def test_step_env_exit_without_a_table_keeps_the_enter_scope(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # GIVEN: a step environment entered with a step name and a base that
+        # carries a stale Step.Name, so the onEnter sees the given step name
+        # over the base's.
+        env = _env(
+            "StepEnv",
+            onEnter=_action("echo", "enter:{{ from_base }}:{{ Step.Name }}"),
+            onExit=_action("echo", "exit:{{ from_base }}:{{ Step.Name }}"),
+        )
+        base = _serialized_table(
+            [
+                {"name": "from_base", "type": "string", "value": "base value"},
+                {"name": "Step.Name", "type": "string", "value": "StaleBase"},
+            ]
+        )
+        with Session(session_id=uuid.uuid4().hex, job_parameter_values={}) as session:
+            identifier = session.enter_environment(
+                environment=env, step_name="RealStep", resolved_symtab=base
+            )
+            _run_until_ready(session)
+            status = session.action_status
+            assert status is not None
+            assert status.state == ActionState.SUCCESS, status.fail_message
+            assert any("enter:base value:RealStep" in m for m in caplog.messages)
+
+            # WHEN: it is exited with no table.
+            session.exit_environment(identifier=identifier)
+            _run_until_ready(session)
+
+            # THEN: the onExit sees the same base and step name as the onEnter.
+            status = session.action_status
+            assert status is not None
+            assert status.state == ActionState.SUCCESS, status.fail_message
+            assert any("exit:base value:RealStep" in m for m in caplog.messages)
+
+    def test_exit_table_wins_over_the_enter_table(self, caplog: pytest.LogCaptureFixture) -> None:
+        # GIVEN: an environment entered with one base.
+        env = _env(
+            "BaseEnv",
+            onEnter=_action("echo", "enter:{{ from_base }}"),
+            onExit=_action("echo", "exit:{{ from_base }}"),
+        )
+        enter_base = _serialized_table(
+            [{"name": "from_base", "type": "string", "value": "enter value"}]
+        )
+        exit_base = _serialized_table(
+            [{"name": "from_base", "type": "string", "value": "exit value"}]
+        )
+        with Session(session_id=uuid.uuid4().hex, job_parameter_values={}) as session:
+            identifier = session.enter_environment(environment=env, resolved_symtab=enter_base)
+            _run_until_ready(session)
+
+            # WHEN: it is exited with a different base.
+            session.exit_environment(identifier=identifier, resolved_symtab=exit_base)
+            _run_until_ready(session)
+
+            # THEN: the onExit resolved against the table given at exit.
+            status = session.action_status
+            assert status is not None
+            assert status.state == ActionState.SUCCESS, status.fail_message
+            assert any("exit:exit value" in m for m in caplog.messages)
+            assert not any("exit:enter value" in m for m in caplog.messages)
+
 
 # ---------------------------------------------------------------------------
 # An invalid base fails the action cleanly, never raising out of the

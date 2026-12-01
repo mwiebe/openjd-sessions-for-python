@@ -622,7 +622,7 @@ class TestResolvedBaseReachesTheHook:
             session.exit_environment(identifier=wrap_id)
             _run_until_ready(session)
 
-    @pytest.mark.parametrize("phase", ["enter", "exit"])
+    @pytest.mark.parametrize("phase", ["enter", "exit", "exit-without-table"])
     def test_base_symbol_resolves_in_an_environment_hook(
         self, phase: str, python_exe: str, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -630,7 +630,8 @@ class TestResolvedBaseReachesTheHook:
 
         A wrap environment's own enter is never itself wrapped, so the base
         that reaches an onWrapEnvEnter hook is the one the inner environment
-        was entered with — and for onWrapEnvExit, the one its exit was given.
+        was entered with — and for onWrapEnvExit, the one its exit was given,
+        or the one it was entered with when its exit is given none.
         """
         # GIVEN
         base = _serialized_table([{"name": "from_base", "type": "string", "value": "base value"}])
@@ -649,12 +650,15 @@ class TestResolvedBaseReachesTheHook:
             if phase == "exit":
                 session.exit_environment(identifier=inner_id, resolved_symtab=base)
                 _run_until_ready(session)
+            elif phase == "exit-without-table":
+                session.exit_environment(identifier=inner_id)
+                _run_until_ready(session)
 
             # THEN: the intercepting hook resolved the base-only name.
             assert session.action_status is not None
             assert session.action_status.state == ActionState.SUCCESS
             assert any("HOOK=base value" in m for m in caplog.messages)
-            expected = 2 if phase == "exit" else 1
+            expected = 1 if phase == "enter" else 2
             hook_scope = capture.table(expected - 1, expected_count=expected)
             assert str(hook_scope["from_base"]) == "base value"
 
