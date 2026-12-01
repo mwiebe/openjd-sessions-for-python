@@ -820,11 +820,11 @@ class TestScriptRunnerBase:
     ) -> None:
         """A timeout too large to schedule must not raise; the action runs.
 
-        The 2023-09 <Action> schema puts no upper bound on `timeout`, so these
+        The 2023-09 <Action> schema allows a `timeout` up to 2^63-1, so these
         values are template-legal. openjd-rs resolves them with
         `Duration::from_secs` and runs the action, so we do the same rather than
-        raising OverflowError out of the public Session API (which used to leave
-        the Session stuck in RUNNING with no terminal ActionStatus).
+        raising OverflowError out of the public Session API, which would leave
+        the Session in RUNNING with no terminal ActionStatus.
         """
         # GIVEN
         action = Action_2023_09(
@@ -861,7 +861,9 @@ class TestScriptRunnerBase:
         instead of running. See MAX_INT_FIELD_VALUE.
         """
         # GIVEN
-        action = Action_2023_09(
+        # The model refuses this timeout, so build the action without its
+        # validation to reach the runtime's own check.
+        action = Action_2023_09.model_construct(
             command=CommandString_2023_09("echo"),
             args=[ArgString_2023_09("ok")],
             timeout=MAX_INT_FIELD_VALUE + 1,

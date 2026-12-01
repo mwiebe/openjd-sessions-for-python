@@ -72,9 +72,10 @@ above ``i64::MAX`` at parse time; its runtime parses a resolved one with
 ``str::parse::<u64>()`` (``runner/mod.rs`` resolve_action_timeout), which *fails*
 rather than saturating; and the EXPR engine's integers are ``i64``, so a larger
 value cannot round-trip through ``WrappedAction.Timeout`` (RFC 0008) at all.
-Python's model has no upper bound, so the bound is applied here — to literal and
-resolved values alike, which is what keeps a forwarded value behaving exactly as
-it would have unwrapped."""
+The bound is applied here to literal and resolved values alike, which is what
+keeps a forwarded value behaving exactly as it would have unwrapped. It also
+covers a literal that reaches the runtime unchecked: from an openjd-model release
+that puts no upper bound on it, or from a model built with ``model_construct``."""
 
 MAX_SCHEDULABLE_TIMEOUT_SECONDS = 2**62 // 10**9
 """Largest action timeout we can actually enforce, in seconds (~146 years).
@@ -335,8 +336,8 @@ def resolve_optional_int_field(
     optional integer.
 
     - ``None`` (field omitted) stays ``None``.
-    - A literal ``int`` passes through unchecked: literal values were
-      bounds-checked by the static validator at parse time.
+    - A literal ``int`` is checked only against MAX_INT_FIELD_VALUE: its
+      other bounds were checked by the static validator at parse time.
     - A FormatString (FEATURE_BUNDLE_1) is resolved against ``symtab``
       using typed resolution. A whole-field expression that resolves to a
       typed null is treated as if the field were not provided (``None`` —
@@ -365,9 +366,9 @@ def resolve_optional_int_field(
         constraint = "an integer"
     if isinstance(value, int):
         # Literal values were bounds-checked by the static validator at parse
-        # time -- with one exception: the validator has no upper bound. Reject an
-        # over-range literal here, mirroring openjd-rs, whose model rejects it at
-        # parse time and whose runtime's str::parse fails rather than saturating.
+        # time. The upper bound is checked again here (see MAX_INT_FIELD_VALUE),
+        # mirroring openjd-rs, whose model rejects an over-range literal at parse
+        # time and whose runtime's str::parse fails rather than saturating.
         if value > MAX_INT_FIELD_VALUE:
             raise ValueError(_over_range_message(description, value))
         return value
