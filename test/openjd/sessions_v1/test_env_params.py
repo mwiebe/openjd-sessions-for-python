@@ -22,6 +22,7 @@ import pytest
 
 from openjd.model._v1 import create_job, decode_environment_template, decode_job_template
 from openjd.model._v1.job import Document
+from openjd.model._v1.template import AttachedEnvironmentTemplate
 from openjd.sessions._v1 import (
     ActionState,
     EnvironmentParameterValues,
@@ -159,7 +160,7 @@ def test_an_attached_environment_is_entered_with_its_values(tmp_path: Path) -> N
         },
         supported_extensions=_EXTS,
     )
-    job = _job(out, environment_templates=[(conda, "conda.yaml")])
+    job = _job(out, environment_templates=[AttachedEnvironmentTemplate(conda, label="conda.yaml")])
     document = Document.environment_template(0, "conda.yaml")
     assert job.job_environment_documents[0] == document
     values = job.steps[0].environment_parameters_for("Conda", document=document)
