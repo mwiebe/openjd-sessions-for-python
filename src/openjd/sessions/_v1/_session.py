@@ -257,29 +257,36 @@ class Session:
         resolved_symtab: Optional[SerializedSymbolTable] = None,
         parameters: Optional[EnvironmentParameterValues] = None,
     ) -> EnvironmentIdentifier:
-        # ``resolved_symtab`` is the step-scope symbol table generated
-        # by ``create_job`` (available as ``Step.resolved_symtab``).
-        # It contains ``Param.*``, ``RawParam.*``, ``Job.Name``,
-        # ``Step.Name``, and the step-level let-binding values. Without
-        # it, the runner sees an empty symtab and any ``{{ Param.X }}``
-        # interpolation or expression in the environment script will
-        # fail with ``Undefined variable``. ``None`` is fine when the
-        # environment script doesn't reference any of those names.
-        #
-        # ``parameters`` (ENV_PARAMS) is the Step's
-        # ``environment_parameters`` entry for this Environment
-        # (``Step.environment_parameters_for(document=..., environment=...)``).
-        # Its values are bound as ``Env.Param.<name>`` (PATH values and
-        # LIST[PATH] elements path-mapped) and ``Env.RawParam.<name>``
-        # (unmapped) for this Environment's own variables, actions, embedded
-        # files and wrap hooks, and nothing else, and kept until it is
-        # exited, so its ``onExit`` sees them too. As in openjd-sessions, the values
-        # are not checked against the Environment's parameter definitions.
-        # ``SessionRuntimeError`` is raised before anything is recorded when
-        # ``parameters`` is for a different Environment name, when its table
-        # is not one entry per bare parameter name of an Environment
-        # parameter type, or when a PATH value or LIST[PATH] element is
-        # longer than path mapping's limit.
+        """Enter ``environment`` and return its identifier.
+
+        Pass that identifier, not the Environment's ``name``, to
+        ``exit_environment`` and ``environment_parameters``.
+
+        ``resolved_symtab`` is the symbol table the Environment's actions
+        resolve against. A Job Environment from ``create_job``
+        (``Job.job_environments``) carries its own, which is used when this is
+        ``None``. A Step Environment (``Step.step_environments``) has none: pass
+        ``Step.resolved_symtab``, which holds ``Param.*``, ``RawParam.*``,
+        ``Job.Name``, ``Step.Name`` and the Step's ``let`` values. Without a
+        table, ``Param.*`` and ``RawParam.*`` come from the Session's
+        ``job_parameter_values``, and an action that reads ``Job.Name``,
+        ``Step.Name`` or a ``let`` value fails with ``Undefined variable``.
+
+        ``parameters`` (ENV_PARAMS) is the Step's values for this Environment,
+        ``Step.environment_parameters_for(document=..., environment=...)``.
+        They are bound as ``Env.Param.<name>`` (PATH values and LIST[PATH]
+        elements path-mapped) and ``Env.RawParam.<name>`` (unmapped) for this
+        Environment's own variables, actions, embedded files and wrap hooks,
+        and nothing else, and kept until it is exited, so its ``onExit`` sees
+        them too. As in openjd-sessions, the session checks the form of
+        ``parameters`` but not the values against the Environment's parameter
+        definitions, and it does not read ``parameters.document``.
+        ``SessionRuntimeError`` is raised before anything is recorded when
+        ``parameters`` is for a different Environment name, when its table is
+        not one entry per bare parameter name of an Environment parameter type,
+        or when a PATH value or LIST[PATH] element is longer than path
+        mapping's 32,768-byte limit.
+        """
         eid = self._rust_session.enter_environment(
             environment=environment,
             identifier=identifier,
@@ -296,9 +303,12 @@ class Session:
     ) -> Optional[EnvironmentParameterValues]:
         """ENV_PARAMS: the parameter values the entered Environment
         ``identifier`` was entered with, or ``None`` when it is not entered
-        or was entered without values. Like ``environments_entered``, it is
-        refreshed when an action ends, so it is ``None`` while the
-        Environment's ``onEnter`` runs."""
+        or was entered without values. ``identifier`` is what
+        ``enter_environment`` returned, not the Environment's ``name``. The
+        values are returned as given to ``enter_environment``, ``document``
+        included, which the session does not check. Like
+        ``environments_entered``, it is refreshed when an action ends, so it
+        is ``None`` while the Environment's ``onEnter`` runs."""
         return self._rust_session.environment_parameters(identifier=identifier)
 
     def exit_environment(
