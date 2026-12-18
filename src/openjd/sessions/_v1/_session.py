@@ -272,8 +272,8 @@ class Session:
         # values are bound as ``Env.Param.<name>`` (a PATH value
         # path-mapped) and ``Env.RawParam.<name>`` for this Environment and
         # kept until it is exited, so its ``onExit`` sees them too. Values
-        # for a different Environment, or that cannot be bound, raise
-        # ``SessionRuntimeError`` before anything runs.
+        # for a different Environment name raise ``SessionRuntimeError``
+        # before anything runs.
         eid = self._rust_session.enter_environment(
             environment=environment,
             identifier=identifier,
@@ -290,7 +290,9 @@ class Session:
     ) -> Optional[EnvironmentParameterValues]:
         """ENV_PARAMS: the parameter values the entered Environment
         ``identifier`` was entered with, or ``None`` when it is not entered
-        or was entered without values."""
+        or was entered without values. Like ``environments_entered``, it is
+        refreshed when an action ends, so it is ``None`` while the
+        Environment's ``onEnter`` runs."""
         return self._rust_session.environment_parameters(identifier)
 
     def exit_environment(
