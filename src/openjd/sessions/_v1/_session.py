@@ -268,12 +268,17 @@ class Session:
         #
         # ``parameters`` (ENV_PARAMS) is the Step's
         # ``environment_parameters`` entry for this Environment
-        # (``Step.environment_parameters_for(name, document=...)``). Its
-        # values are bound as ``Env.Param.<name>`` (a PATH value
-        # path-mapped) and ``Env.RawParam.<name>`` for this Environment and
-        # kept until it is exited, so its ``onExit`` sees them too. Values
-        # for a different Environment name raise ``SessionRuntimeError``
-        # before anything runs.
+        # (``Step.environment_parameters_for(document=..., environment=...)``).
+        # Its values are bound as ``Env.Param.<name>`` (PATH values and
+        # LIST[PATH] elements path-mapped) and ``Env.RawParam.<name>``
+        # (unmapped) for this Environment and kept until it is exited, so
+        # its ``onExit`` sees them too. As in openjd-sessions, the values
+        # are not checked against the Environment's parameter definitions.
+        # ``SessionRuntimeError`` is raised before anything is recorded when
+        # ``parameters`` is for a different Environment name, when its table
+        # is not one entry per bare parameter name of an Environment
+        # parameter type, or when a PATH value or LIST[PATH] element is
+        # longer than path mapping's limit.
         eid = self._rust_session.enter_environment(
             environment=environment,
             identifier=identifier,
@@ -286,14 +291,14 @@ class Session:
         return eid
 
     def environment_parameters(
-        self, identifier: EnvironmentIdentifier
+        self, *, identifier: EnvironmentIdentifier
     ) -> Optional[EnvironmentParameterValues]:
         """ENV_PARAMS: the parameter values the entered Environment
         ``identifier`` was entered with, or ``None`` when it is not entered
         or was entered without values. Like ``environments_entered``, it is
         refreshed when an action ends, so it is ``None`` while the
         Environment's ``onEnter`` runs."""
-        return self._rust_session.environment_parameters(identifier)
+        return self._rust_session.environment_parameters(identifier=identifier)
 
     def exit_environment(
         self,
