@@ -22,9 +22,9 @@ from typing import Any
 
 import pytest
 
+from openjd.expr import SerializedSymbolTable
 from openjd.model._v1 import create_job, decode_environment_template, decode_job_template
 from openjd.model._v1.job import Document
-from openjd.expr import SerializedSymbolTable
 from openjd.model._v1.template import AttachedEnvironmentTemplate
 from openjd.sessions._v1 import (
     ActionState,

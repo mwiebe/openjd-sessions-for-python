@@ -271,8 +271,9 @@ class Session:
         # (``Step.environment_parameters_for(document=..., environment=...)``).
         # Its values are bound as ``Env.Param.<name>`` (PATH values and
         # LIST[PATH] elements path-mapped) and ``Env.RawParam.<name>``
-        # (unmapped) for this Environment and kept until it is exited, so
-        # its ``onExit`` sees them too. As in openjd-sessions, the values
+        # (unmapped) for this Environment's own variables, actions, embedded
+        # files and wrap hooks, and nothing else, and kept until it is
+        # exited, so its ``onExit`` sees them too. As in openjd-sessions, the values
         # are not checked against the Environment's parameter definitions.
         # ``SessionRuntimeError`` is raised before anything is recorded when
         # ``parameters`` is for a different Environment name, when its table
