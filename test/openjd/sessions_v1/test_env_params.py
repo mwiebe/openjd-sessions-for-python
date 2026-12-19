@@ -2,9 +2,9 @@
 
 """The v1 Session enters an Environment with a Step's ``ENV_PARAMS`` values.
 
-The values travel in the table given as ``resolved_symtab``, as the Step's
-``environment_parameters_for(...)``'s ``environment_symbol_table`` writes
-them: ``Env.RawParam.<name>`` for every value and ``Env.Param.<name>`` for
+The values travel in the symbol table given as ``resolved_symtab``, as the
+Step's ``environment_parameters_for(...)``'s ``environment_symbol_table``
+writes them: ``Env.RawParam.<name>`` for every value and ``Env.Param.<name>`` for
 every value that is not a PATH or LIST[PATH]. The Rust session binds
 ``Env.Param.<name>`` of a PATH value path-mapped, until the Environment is
 exited. The pure-Python ``openjd.sessions.Session`` has no ENV_PARAMS.
@@ -117,7 +117,7 @@ def _session(tmp_path: Path) -> Session:
 
 
 def _entered_table(job: Any, document: Document, environment: int) -> SerializedSymbolTable:
-    """The table the first Step enters Job Environment ``environment`` with."""
+    """The symbol table the first Step enters Job Environment ``environment`` with."""
     env = job.job_environments[environment]
     values = job.steps[0].environment_parameters_for(document=document, environment=env.name)
     assert values is not None
@@ -142,6 +142,30 @@ def test_the_values_are_bound_until_the_environment_is_exited(tmp_path: Path) ->
     # Env.RawParam does not, and onExit sees the values the Environment was
     # entered with.
     assert out.read_text() == ("enter|4|/dst/a|/src/a|/dst/b,/other/c|/src/b,/other/c\nexit|4\n")
+
+
+def test_exit_ignores_the_values_in_its_own_symbol_table(tmp_path: Path) -> None:
+    out = tmp_path / "out.txt"
+    job = _job(out)
+    table = _entered_table(job, Document.job_template(), 0)
+    exit_table = SerializedSymbolTable.from_json_str(
+        json.dumps(
+            [
+                {"name": "Env.Param.Seats", "type": "int", "value": "99"},
+                {"name": "Env.RawParam.Seats", "type": "int", "value": "99"},
+            ]
+        )
+    )
+    with _session(tmp_path) as session:
+        identifier = session.enter_environment(
+            environment=job.job_environments[0], resolved_symtab=table
+        )
+        _run_until_ready(session)
+        _assert_succeeded(session)
+        session.exit_environment(identifier=identifier, resolved_symtab=exit_table)
+        _run_until_ready(session)
+        _assert_succeeded(session)
+    assert out.read_text().splitlines()[-1] == "exit|4"
 
 
 def test_steps_that_can_share_a_session_and_one_that_cannot(tmp_path: Path) -> None:

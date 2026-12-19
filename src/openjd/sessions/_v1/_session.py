@@ -278,10 +278,13 @@ class Session:
         ``environment_symbol_table(base=environment.resolved_symtab)``. The
         session binds them for this Environment's own variables, actions,
         embedded files and wrap hooks, and nothing else, with ``Env.Param.<name>``
-        of a PATH value path-mapped, and keeps them until it is exited, so its
-        ``onExit`` sees them too. As in openjd-sessions, it checks the form of
-        those entries but not the values against the Environment's parameter
-        definitions. ``SessionRuntimeError`` is raised before anything is
+        of a PATH value, and each LIST[PATH] element, path-mapped, and keeps them
+        until it is exited, so its ``onExit`` sees them too. As in
+        openjd-sessions, it checks the form of those entries but not the values
+        against the Environment's parameter definitions. It knows no parameter's
+        type, so a symbol table built by hand must send a PATH or LIST[PATH]
+        value under ``Env.RawParam`` only and any other value under both names;
+        neither mistake can be detected. ``SessionRuntimeError`` is raised before anything is
         recorded when the entries cannot be bound, for example an
         ``Env.Param.<name>`` of type ``path``, or when a PATH value or
         LIST[PATH] element is longer than path mapping's 32,768-byte limit.
@@ -304,7 +307,12 @@ class Session:
         keep_session_running: bool = True,
         resolved_symtab: Optional[SerializedSymbolTable] = None,
     ) -> None:
-        # See ``enter_environment`` for ``resolved_symtab`` semantics.
+        """Exit the entered Environment ``identifier``.
+
+        See ``enter_environment`` for ``resolved_symtab``. ENV_PARAMS: ``onExit``
+        binds the values the Environment was entered with, and ignores the
+        ``Env.Param.*`` and ``Env.RawParam.*`` entries of ``resolved_symtab``.
+        """
         self._rust_session.exit_environment(
             identifier=identifier,
             resolved_symtab=resolved_symtab,
