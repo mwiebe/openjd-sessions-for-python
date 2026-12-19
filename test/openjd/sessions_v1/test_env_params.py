@@ -2,13 +2,12 @@
 
 """The v1 Session enters an Environment with a Step's ``ENV_PARAMS`` values.
 
-``Session.enter_environment(parameters=...)`` takes the Step's
-``environment_parameters`` entry for the Environment
-(``Step.environment_parameters_for``) and passes it to the Rust session,
-which binds the values as ``Env.Param.<name>`` (PATH values and LIST[PATH]
-elements path-mapped) and ``Env.RawParam.<name>`` until the Environment is
-exited. The
-pure-Python ``openjd.sessions.Session`` has no ENV_PARAMS.
+The values travel in the table given as ``resolved_symtab``, as the Step's
+``environment_parameters_for(...)``'s ``environment_symbol_table`` writes
+them: ``Env.RawParam.<name>`` for every value and ``Env.Param.<name>`` for
+every value that is not a PATH or LIST[PATH]. The Rust session binds
+``Env.Param.<name>`` of a PATH value path-mapped, until the Environment is
+exited. The pure-Python ``openjd.sessions.Session`` has no ENV_PARAMS.
 """
 
 from __future__ import annotations
@@ -28,7 +27,6 @@ from openjd.model._v1.job import Document
 from openjd.model._v1.template import AttachedEnvironmentTemplate
 from openjd.sessions._v1 import (
     ActionState,
-    EnvironmentParameterValues,
     PathFormat,
     PathMappingRule,
     Session,
@@ -70,6 +68,7 @@ def _job(out: Path, environment_templates: Any = None) -> Any:
                 "envParameterDefinitions": [
                     {"name": "Seats", "type": "INT", "default": 1},
                     {"name": "Dir", "type": "PATH", "default": "/src/a"},
+                    {"name": "Dirs", "type": "LIST[PATH]", "default": ["/src/b", "/other/c"]},
                 ],
                 "script": {
                     "actions": {
@@ -79,6 +78,8 @@ def _job(out: Path, environment_templates: Any = None) -> Any:
                             "{{Env.Param.Seats}}",
                             "{{Env.Param.Dir}}",
                             "{{Env.RawParam.Dir}}",
+                            "{{Env.Param.Dirs.join(',')}}",
+                            "{{Env.RawParam.Dirs.join(',')}}",
                         ),
                         "onExit": _writer(out, "exit", "{{Env.Param.Seats}}"),
                     }
@@ -115,28 +116,32 @@ def _session(tmp_path: Path) -> Session:
     )
 
 
+def _entered_table(job: Any, document: Document, environment: int) -> SerializedSymbolTable:
+    """The table the first Step enters Job Environment ``environment`` with."""
+    env = job.job_environments[environment]
+    values = job.steps[0].environment_parameters_for(document=document, environment=env.name)
+    assert values is not None
+    return values.environment_symbol_table(base=env.resolved_symtab)
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX source paths map to POSIX paths")
 def test_the_values_are_bound_until_the_environment_is_exited(tmp_path: Path) -> None:
     out = tmp_path / "out.txt"
     job = _job(out)
-    values = job.steps[0].environment_parameters_for(
-        document=Document.job_template(), environment="Lic"
-    )
-    assert isinstance(values, EnvironmentParameterValues)
+    table = _entered_table(job, Document.job_template(), 0)
     with _session(tmp_path) as session:
         identifier = session.enter_environment(
-            environment=job.job_environments[0], parameters=values
+            environment=job.job_environments[0], resolved_symtab=table
         )
         _run_until_ready(session)
         _assert_succeeded(session)
-        assert session.environment_parameters(identifier=identifier) == values
         session.exit_environment(identifier=identifier)
         _run_until_ready(session)
         _assert_succeeded(session)
-        assert session.environment_parameters(identifier=identifier) is None
-    # Env.Param maps the PATH value and Env.RawParam does not, and onExit
-    # sees the values the Environment was entered with.
-    assert out.read_text() == "enter|4|/dst/a|/src/a\nexit|4\n"
+    # Env.Param maps the PATH value and each LIST[PATH] element and
+    # Env.RawParam does not, and onExit sees the values the Environment was
+    # entered with.
+    assert out.read_text() == ("enter|4|/dst/a|/src/a|/dst/b,/other/c|/src/b,/other/c\nexit|4\n")
 
 
 def test_steps_that_can_share_a_session_and_one_that_cannot(tmp_path: Path) -> None:
@@ -170,34 +175,18 @@ def test_an_attached_environment_is_entered_with_its_values(tmp_path: Path) -> N
     )
     document = Document.environment_template(index=0, label="conda.yaml")
     assert job.job_environment_documents[0] == document
-    values = job.steps[0].environment_parameters_for(document=document, environment="Conda")
-    assert values is not None
+    table = _entered_table(job, document, 0)
     with _session(tmp_path) as session:
-        session.enter_environment(environment=job.job_environments[0], parameters=values)
+        session.enter_environment(environment=job.job_environments[0], resolved_symtab=table)
         _run_until_ready(session)
         _assert_succeeded(session)
     assert out.read_text() == "conda|numpy scipy\n"
 
 
-def test_values_for_another_environment_are_refused(tmp_path: Path) -> None:
-    job = _job(tmp_path / "out.txt")
-    values = job.steps[0].environment_parameters_for(
-        document=Document.job_template(), environment="Lic"
-    )
-    with _session(tmp_path) as session:
-        with pytest.raises(SessionRuntimeError) as excinfo:
-            session.enter_environment(environment=job.job_environments[1], parameters=values)
-        assert str(excinfo.value) == (
-            "Environment 'Other': invalid Environment parameter values: the values are for "
-            "Environment 'Lic'."
-        )
-        assert session.environments_entered == ()
-
-
 def test_without_values_an_action_that_reads_one_fails(tmp_path: Path) -> None:
     job = _job(tmp_path / "out.txt")
     with _session(tmp_path) as session:
-        identifier = session.enter_environment(environment=job.job_environments[0])
+        session.enter_environment(environment=job.job_environments[0])
         _run_until_ready(session)
         status = session.action_status
         assert status is not None
@@ -207,49 +196,69 @@ def test_without_values_an_action_that_reads_one_fails(tmp_path: Path) -> None:
             "  Env.Param.Seats\n"
             "  ~~~~~~~~~~^~~~~"
         )
-        assert session.environment_parameters(identifier=identifier) is None
+
+
+def _entry(prefix: str, name: str, type_: str, value: Any) -> dict[str, Any]:
+    return {"name": f"Env.{prefix}.{name}", "type": type_, "value": value}
 
 
 @pytest.mark.parametrize(
-    "values, message",
+    "entries, message",
     [
         pytest.param(
             [
-                {"name": "Seats", "type": "int", "value": "1"},
-                {"name": "Seats", "type": "int", "value": "2"},
+                _entry("RawParam", "Seats", "int", "1"),
+                _entry("RawParam", "Seats", "int", "2"),
+                _entry("Param", "Seats", "int", "1"),
             ],
-            "Environment 'Lic': invalid Environment parameter values: parameter 'Seats' "
+            "Environment 'Lic': invalid Environment parameter values: 'Env.RawParam.Seats' "
             "appears more than once.",
-            id="duplicate",
+            id="repeated",
         ),
         pytest.param(
-            [{"name": "Seats", "type": "int", "value": "four"}],
-            "Environment 'Lic': invalid Environment parameter values: parameter 'Seats': "
+            [_entry("RawParam", "Seats", "int", "four"), _entry("Param", "Seats", "int", "four")],
+            "Environment 'Lic': invalid Environment parameter values: 'Env.RawParam.Seats': "
             "Cannot convert 'four' to int: invalid digit found in string.",
             id="value-not-of-its-type",
         ),
         pytest.param(
-            [{"name": "Dir", "type": "path", "value": "/src/" + "a" * 32_769}],
+            [_entry("RawParam", "Dir", "string", "/src/a"), _entry("Param", "Dir", "path", "/a")],
+            "Environment 'Lic': invalid Environment parameter values: 'Env.Param.Dir' has type "
+            "'path'; a PATH or LIST[PATH] value is sent only as 'Env.RawParam.Dir', a string or "
+            "a list[string], and the Session path-maps it.",
+            id="param-typed-path",
+        ),
+        pytest.param(
+            [_entry("RawParam", "Dir", "string", "/src/" + "a" * 32_769)],
             "Failed to apply path mapping to Env.Param.Dir: the path is 32774 bytes long, more "
             "than the limit of 32768 bytes",
             id="path-too-long",
         ),
     ],
 )
-def test_a_values_symbol_table_of_the_wrong_form_is_refused(
-    tmp_path: Path, values: Any, message: str
+def test_entries_that_cannot_be_bound_are_refused(
+    tmp_path: Path, entries: Any, message: str
 ) -> None:
-    # openjd-sessions checks the form of the symbol table, not the values against
+    # openjd-sessions checks the form of the entries, not the values against
     # the parameter definitions, and refuses before anything is recorded.
     job = _job(tmp_path / "out.txt")
-    parameters = EnvironmentParameterValues(
-        document=Document.job_template(),
-        environment="Lic",
-        values=SerializedSymbolTable.from_json_str(json.dumps(values)),
-    )
+    table = SerializedSymbolTable.from_json_str(json.dumps(entries))
     with _session(tmp_path) as session:
         with pytest.raises(SessionRuntimeError) as excinfo:
-            session.enter_environment(environment=job.job_environments[0], parameters=parameters)
+            session.enter_environment(environment=job.job_environments[0], resolved_symtab=table)
         assert str(excinfo.value) == message
         assert session.environments_entered == ()
         assert session.state == SessionState.READY
+
+
+def test_enter_environment_takes_no_parameters_argument(tmp_path: Path) -> None:
+    job = _job(tmp_path / "out.txt")
+    with _session(tmp_path) as session:
+        with pytest.raises(TypeError) as excinfo:
+            session.enter_environment(  # type: ignore[call-arg]
+                environment=job.job_environments[0], parameters=None
+            )
+        assert str(excinfo.value) == (
+            "Session.enter_environment() got an unexpected keyword argument 'parameters'"
+        )
+        assert not hasattr(session, "environment_parameters")
