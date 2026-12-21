@@ -268,7 +268,7 @@ class Session:
         ``None``. A Step Environment (``Step.step_environments``) has none: pass
         ``Step.resolved_symtab``, which holds ``Param.*``, ``RawParam.*``,
         ``Job.Name``, ``Step.Name`` and the Step's ``let`` values. Without a
-        table, ``Param.*`` and ``RawParam.*`` come from the Session's
+        symbol table, ``Param.*`` and ``RawParam.*`` come from the Session's
         ``job_parameter_values``, and an action that reads ``Job.Name``,
         ``Step.Name`` or a ``let`` value fails with ``Undefined variable``.
 
@@ -282,10 +282,10 @@ class Session:
         ``parameters`` but not the values against the Environment's parameter
         definitions, and it does not read ``parameters.document``.
         ``SessionRuntimeError`` is raised before anything is recorded when
-        ``parameters`` is for a different Environment name, when its table is
-        not one entry per bare parameter name of an Environment parameter type,
-        or when a PATH value or LIST[PATH] element is longer than path
-        mapping's 32,768-byte limit.
+        ``parameters`` is for a different Environment name, when its symbol
+        table is not one entry per bare parameter name of an Environment
+        parameter type, or when a PATH value or LIST[PATH] element is longer
+        than path mapping's 32,768-byte limit.
         """
         eid = self._rust_session.enter_environment(
             environment=environment,

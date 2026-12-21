@@ -236,10 +236,10 @@ def test_without_values_an_action_that_reads_one_fails(tmp_path: Path) -> None:
         ),
     ],
 )
-def test_a_values_table_of_the_wrong_form_is_refused(
+def test_a_values_symbol_table_of_the_wrong_form_is_refused(
     tmp_path: Path, values: Any, message: str
 ) -> None:
-    # openjd-sessions checks the form of the table, not the values against
+    # openjd-sessions checks the form of the symbol table, not the values against
     # the parameter definitions, and refuses before anything is recorded.
     job = _job(tmp_path / "out.txt")
     parameters = EnvironmentParameterValues(
