@@ -210,7 +210,10 @@ def test_an_attached_environment_is_entered_with_its_values(tmp_path: Path) -> N
 def test_without_values_an_action_that_reads_one_fails(tmp_path: Path) -> None:
     job = _job(tmp_path / "out.txt")
     with _session(tmp_path) as session:
-        session.enter_environment(environment=job.job_environments[0])
+        session.enter_environment(
+            environment=job.job_environments[0],
+            resolved_symtab=job.job_environments[0].resolved_symtab,
+        )
         _run_until_ready(session)
         status = session.action_status
         assert status is not None
@@ -220,6 +223,25 @@ def test_without_values_an_action_that_reads_one_fails(tmp_path: Path) -> None:
             "  Env.Param.Seats\n"
             "  ~~~~~~~~~~^~~~~"
         )
+
+
+def test_enter_environment_and_run_task_require_a_symbol_table(tmp_path: Path) -> None:
+    job = _job(tmp_path / "out.txt")
+    with _session(tmp_path) as session:
+        with pytest.raises(TypeError) as excinfo:
+            session.enter_environment(environment=job.job_environments[0])  # type: ignore[call-arg]
+        assert str(excinfo.value) == (
+            "Session.enter_environment() missing 1 required keyword-only argument: "
+            "'resolved_symtab'"
+        )
+        with pytest.raises(TypeError) as excinfo:
+            session.run_task(  # type: ignore[call-arg]
+                step_script=job.steps[0].script, task_parameter_values={}
+            )
+        assert str(excinfo.value) == (
+            "Session.run_task() missing 1 required keyword-only argument: 'resolved_symtab'"
+        )
+        assert session.environments_entered == ()
 
 
 def _entry(prefix: str, name: str, type_: str, value: Any) -> dict[str, Any]:
@@ -280,7 +302,9 @@ def test_enter_environment_takes_no_parameters_argument(tmp_path: Path) -> None:
     with _session(tmp_path) as session:
         with pytest.raises(TypeError) as excinfo:
             session.enter_environment(  # type: ignore[call-arg]
-                environment=job.job_environments[0], parameters=None
+                environment=job.job_environments[0],
+                parameters=None,
+                resolved_symtab=job.job_environments[0].resolved_symtab,
             )
         assert str(excinfo.value) == (
             "Session.enter_environment() got an unexpected keyword argument 'parameters'"
