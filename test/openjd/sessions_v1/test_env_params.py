@@ -244,6 +244,35 @@ def test_enter_environment_and_run_task_require_a_symbol_table(tmp_path: Path) -
         assert session.environments_entered == ()
 
 
+def test_run_task_refuses_a_symbol_table_with_environment_parameter_entries(
+    tmp_path: Path,
+) -> None:
+    # An Environment's entered symbol table passed in place of the Step's:
+    # openjd-sessions refuses it before the action starts, naming the first
+    # Env.* entry, and the Task then runs with the Step's own symbol table.
+    out = tmp_path / "out.txt"
+    job = _job(out)
+    table = _entered_table(job, Document.job_template(), 0)
+    script = job.steps[0].script
+    with _session(tmp_path) as session:
+        with pytest.raises(SessionRuntimeError) as excinfo:
+            session.run_task(step_script=script, task_parameter_values={}, resolved_symtab=table)
+        assert str(excinfo.value) == (
+            "The symbol table for a Task contains the Environment parameter symbol "
+            "'Env.Param.Seats'; a Task's symbol table must not contain Env.Param.* or "
+            "Env.RawParam.* entries."
+        )
+        assert session.state == SessionState.READY
+        assert session.action_status is None
+        session.run_task(
+            step_script=script,
+            task_parameter_values={},
+            resolved_symtab=job.steps[0].resolved_symtab,
+        )
+        _run_until_ready(session)
+        _assert_succeeded(session)
+
+
 def _entry(prefix: str, name: str, type_: str, value: Any) -> dict[str, Any]:
     return {"name": f"Env.{prefix}.{name}", "type": type_, "value": value}
 

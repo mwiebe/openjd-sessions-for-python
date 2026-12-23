@@ -338,9 +338,11 @@ class Session:
         # contains ``Param.*``, ``RawParam.*``, ``Job.Name``, ``Step.Name``,
         # and the step-level let-binding values. The runner layers the
         # path-mapped ``Param.*`` of PATH and LIST[PATH] parameters,
-        # ``Session.*`` and ``Task.*`` on top, builds no other job-scope
-        # symbol, and drops its ``Env.Param.*`` and ``Env.RawParam.*``
-        # entries.
+        # ``Session.*`` and ``Task.*`` on top and builds no other job-scope
+        # symbol. It raises ``SessionRuntimeError`` before the action starts
+        # when the symbol table has an ``Env.Param.*`` or ``Env.RawParam.*``
+        # entry, since an Environment's parameter values are never in a
+        # Task's scope.
         #
         # ``step_name`` is surfaced as ``WrappedStep.Name`` to a wrapping
         # environment's ``onWrapTaskRun`` hook (RFC 0008).
