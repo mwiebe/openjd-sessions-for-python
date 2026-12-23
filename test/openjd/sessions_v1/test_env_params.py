@@ -209,6 +209,50 @@ def test_exit_ignores_the_values_in_its_own_symbol_table(tmp_path: Path) -> None
     assert out.read_text().splitlines()[-1] == "exit|4"
 
 
+def test_exit_resolves_against_its_own_symbol_table(tmp_path: Path) -> None:
+    # exit_environment forwards its resolved_symtab: onExit resolves against
+    # it when one is given, and against the enter-time symbol table otherwise.
+    out = tmp_path / "out.txt"
+    template = {
+        "specificationVersion": "jobtemplate-2023-09",
+        "name": "J",
+        "parameterDefinitions": [{"name": "P", "type": "STRING", "default": "J"}],
+        "jobEnvironments": [
+            {
+                "name": "E",
+                "script": {
+                    "actions": {
+                        "onEnter": _writer(out, "enter", "{{Param.P}}"),
+                        "onExit": _writer(out, "exit", "{{Param.P}}"),
+                    }
+                },
+            }
+        ],
+        "steps": [
+            {
+                "name": "S",
+                "script": {"actions": {"onRun": {"command": sys.executable, "args": ["-c", ""]}}},
+            }
+        ],
+    }
+    job = create_job(job_template=decode_job_template(template=template), job_parameter_values={})
+    [environment] = job.job_environments
+    exit_table = SerializedSymbolTable.from_json_str(
+        json.dumps([{"name": "Param.P", "type": "string", "value": "K"}])
+    )
+    with _session(tmp_path) as session:
+        for symtab in (exit_table, None):
+            identifier = session.enter_environment(
+                environment=environment, resolved_symtab=environment.resolved_symtab
+            )
+            _run_until_ready(session)
+            _assert_succeeded(session)
+            session.exit_environment(identifier=identifier, resolved_symtab=symtab)
+            _run_until_ready(session)
+            _assert_succeeded(session)
+    assert out.read_text() == "enter|J\nexit|K\nenter|J\nexit|J\n"
+
+
 def test_steps_that_can_share_a_session_and_one_that_cannot(tmp_path: Path) -> None:
     """A scheduler runs Tasks of two Steps in one Session without exiting and
     entering the Job Environments between them only when both checks hold."""
