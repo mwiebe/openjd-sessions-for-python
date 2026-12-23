@@ -17,7 +17,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import pytest
 
@@ -27,9 +27,11 @@ from openjd.model._v1.job import Document
 from openjd.model._v1.template import AttachedEnvironmentTemplate
 from openjd.sessions._v1 import (
     ActionState,
+    ActionStatus,
     PathFormat,
     PathMappingRule,
     Session,
+    SessionCallbackType,
     SessionRuntimeError,
     SessionState,
 )
@@ -103,11 +105,12 @@ def _job(out: Path, environment_templates: Any = None) -> Any:
     )
 
 
-def _session(tmp_path: Path) -> Session:
+def _session(tmp_path: Path, callback: Optional[SessionCallbackType] = None) -> Session:
     return Session(
         session_id=uuid.uuid4().hex,
         job_parameter_values={},
         session_root_directory=tmp_path,
+        callback=callback,
         path_mapping_rules=[
             PathMappingRule(
                 source_path_format=PathFormat.POSIX, source_path="/src", destination_path="/dst"
@@ -249,12 +252,23 @@ def test_run_task_refuses_a_symbol_table_with_environment_parameter_entries(
 ) -> None:
     # An Environment's entered symbol table passed in place of the Step's:
     # openjd-sessions refuses it before the action starts, naming the first
-    # Env.* entry, and the Task then runs with the Step's own symbol table.
+    # Env.* entry, and nothing changes: no callback fires and the status is
+    # still the previous Task's.
     out = tmp_path / "out.txt"
     job = _job(out)
     table = _entered_table(job, Document.job_template(), 0)
     script = job.steps[0].script
-    with _session(tmp_path) as session:
+    callbacks: list[ActionStatus] = []
+    with _session(tmp_path, lambda _id, status: callbacks.append(status)) as session:
+        session.run_task(
+            step_script=script,
+            task_parameter_values={},
+            resolved_symtab=job.steps[0].resolved_symtab,
+        )
+        _run_until_ready(session)
+        _assert_succeeded(session)
+        assert callbacks[-1].state == ActionState.SUCCESS
+        before = (session.action_status, len(callbacks))
         with pytest.raises(SessionRuntimeError) as excinfo:
             session.run_task(step_script=script, task_parameter_values={}, resolved_symtab=table)
         assert str(excinfo.value) == (
@@ -263,14 +277,7 @@ def test_run_task_refuses_a_symbol_table_with_environment_parameter_entries(
             "Env.RawParam.* entries."
         )
         assert session.state == SessionState.READY
-        assert session.action_status is None
-        session.run_task(
-            step_script=script,
-            task_parameter_values={},
-            resolved_symtab=job.steps[0].resolved_symtab,
-        )
-        _run_until_ready(session)
-        _assert_succeeded(session)
+        assert (session.action_status, len(callbacks)) == before
 
 
 def _entry(prefix: str, name: str, type_: str, value: Any) -> dict[str, Any]:
