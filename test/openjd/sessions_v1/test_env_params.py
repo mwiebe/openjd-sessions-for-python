@@ -147,6 +147,44 @@ def test_the_values_are_bound_until_the_environment_is_exited(tmp_path: Path) ->
     assert out.read_text() == ("enter|4|/dst/a|/src/a|/dst/b,/other/c|/src/b,/other/c\nexit|4\n")
 
 
+def test_path_values_are_mapped_to_the_hosts_path_format(tmp_path: Path) -> None:
+    # The test above maps to a POSIX destination, so it skips on Windows.
+    # Here the destination is in the host's format, as openjd-sessions' own
+    # portable tests choose it, so the same mapping of Env.Param and the raw
+    # Env.RawParam run on every platform.
+    windows = sys.platform == "win32"
+    destination = "C:\\dst" if windows else "/dst"
+    mapped_a, mapped_b = ("C:\\dst\\a", "C:\\dst\\b") if windows else ("/dst/a", "/dst/b")
+    out = tmp_path / "out.txt"
+    job = _job(out)
+    table = SerializedSymbolTable.from_json_str(
+        json.dumps(
+            [
+                {"name": "Env.Param.Seats", "type": "int", "value": "4"},
+                {"name": "Env.RawParam.Dir", "type": "string", "value": "/src/a"},
+                {"name": "Env.RawParam.Dirs", "type": "list[string]", "value": ["/src/b"]},
+                {"name": "Env.RawParam.Seats", "type": "int", "value": "4"},
+            ]
+        )
+    )
+    with Session(
+        session_id=uuid.uuid4().hex,
+        job_parameter_values={},
+        session_root_directory=tmp_path,
+        path_mapping_rules=[
+            PathMappingRule(
+                source_path_format=PathFormat.POSIX,
+                source_path="/src",
+                destination_path=destination,
+            )
+        ],
+    ) as session:
+        session.enter_environment(environment=job.job_environments[0], resolved_symtab=table)
+        _run_until_ready(session)
+        _assert_succeeded(session)
+    assert out.read_text() == f"enter|4|{mapped_a}|/src/a|{mapped_b}|/src/b\n"
+
+
 def test_exit_ignores_the_values_in_its_own_symbol_table(tmp_path: Path) -> None:
     out = tmp_path / "out.txt"
     job = _job(out)
