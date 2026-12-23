@@ -305,7 +305,12 @@ def test_run_task_refuses_a_symbol_table_with_environment_parameter_entries(
         )
         _run_until_ready(session)
         _assert_succeeded(session)
-        assert callbacks[-1].state == ActionState.SUCCESS
+        # The wrapper reports the action's end from its own thread, which can
+        # run after the session is READY; wait for it before taking `before`.
+        deadline = time.time() + 30
+        while not (callbacks and callbacks[-1].state == ActionState.SUCCESS):
+            assert time.time() < deadline, "no SUCCESS callback within 30s"
+            time.sleep(0.01)
         before = (session.action_status, len(callbacks))
         with pytest.raises(SessionRuntimeError) as excinfo:
             session.run_task(step_script=script, task_parameter_values={}, resolved_symtab=table)
