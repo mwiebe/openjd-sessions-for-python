@@ -419,15 +419,19 @@ def test_entries_that_cannot_be_bound_are_refused(
     tmp_path: Path, entries: Any, message: str
 ) -> None:
     # openjd-sessions checks the form of the entries, not the values against
-    # the parameter definitions, and refuses before anything is recorded.
+    # the parameter definitions, and refuses before anything is recorded:
+    # no Environment is entered, no action starts and no callback fires.
     job = _job(tmp_path / "out.txt")
     table = SerializedSymbolTable.from_json_str(json.dumps(entries))
-    with _session(tmp_path) as session:
+    callbacks: list[ActionStatus] = []
+    with _session(tmp_path, lambda _id, status: callbacks.append(status)) as session:
         with pytest.raises(SessionRuntimeError) as excinfo:
             session.enter_environment(environment=job.job_environments[0], resolved_symtab=table)
         assert str(excinfo.value) == message
         assert session.environments_entered == ()
         assert session.state == SessionState.READY
+        assert session.action_status is None
+        assert callbacks == []
 
 
 def test_enter_environment_takes_no_parameters_argument(tmp_path: Path) -> None:
